@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Dad's Story — Voice Recorder</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf0eb;color:#263e35;font:17px/1.5 system-ui,-apple-system,sans-serif}main{max-width:560px;margin:0 auto;padding:28px 16px}article{background:#faf8f2;border-radius:24px;padding:27px;border:1px solid #dce1d9;text-align:center;box-shadow:0 12px 40px #213b3010}h1{font:normal 36px/1.15 Georgia,serif;margin:10px 0 15px}p{margin:0 0 18px}.tag{font-size:12px;text-transform:uppercase;letter-spacing:.15em;color:#617065}.timer{font:600 50px/1.2 system-ui;font-variant-numeric:tabular-nums;margin:22px 0;color:#315e4d}button,a.download{min-height:52px;width:100%;display:block;margin:12px 0;padding:15px;border:0;border-radius:12px;font:inherit;font-weight:650;cursor:pointer;text-decoration:none;text-align:center}button.primary{background:#315e4d;color:white}button.stop{background:#a33c39;color:white}button.secondary,a.download{background:#e7ece6;color:#315e4d;border:1px solid #a6b5a8}button:disabled{opacity:.5}audio{width:100%;margin:16px 0}.muted{font-size:14px;color:#617065}#status{min-height:48px;color:#617065;overflow-wrap:anywhere}[hidden]{display:none!important}
+</style></head><body><main><article>
+<div class="tag">Dad's Story</div><h1>Record your voice</h1><p>Speak naturally. You can listen back before sending your recording.</p>
+<div class="timer" id="timer" aria-live="off">00:00</div>
+<button id="start" class="primary">● &nbsp; Start recording</button>
+<button id="stop" class="stop" hidden>■ &nbsp; Stop recording</button>
+<audio id="preview" controls hidden></audio>
+<button id="use" class="primary" hidden>Use this recording</button>
+<button id="again" class="secondary" hidden>Record again</button>
+<a id="download" class="download" hidden>Download recording</a>
+<div id="status" role="status" aria-live="polite">Your microphone starts only when you tap Start recording.</div>
+<p class="muted">Maximum 10 minutes per recording and 12 MB. Nothing is uploaded from this page. If sending back to the story page fails, download the recording and choose it on that page.</p>
+</article></main><script>
+(()=>{
+const e=id=>document.getElementById(id),params=new URLSearchParams(location.hash.slice(1)),parent=params.get('parent'),nonce=params.get('nonce');
+let target=null;
+try{const u=new URL(parent);if(u.protocol==='https:'&&(u.hostname==='script.google.com'||u.hostname.endsWith('.googleusercontent.com')))target=u.origin;}catch{}
+let recorder,stream,chunks=[],blob,url,started,tick,bytes=0,waiting=false;const maxlength=10*60,limit=12*1024*1024;
+function status(s){e('status').textContent=s;}
+function timer(){const n=Math.min(maxlength,Math.floor((Date.now()-started)/1000));e('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');if(n>=maxlength)stop();}
+function stop(){if(recorder&&recorder.state!=='inactive')recorder.stop();clearInterval(tick);e('stop').disabled=true;}
+function closeMic(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;}
+function ext(){const t=blob.type.split(';')[0];return t.includes('mp4')?'m4a':t.includes('ogg')?'ogg':'webm';}
+function reset(){if(url)URL.revokeObjectURL(url);url=null;blob=null;waiting=false;e('preview').hidden=e('use').hidden=e('again').hidden=e('download').hidden=true;e('timer').textContent='00:00';e('start').hidden=false;e('start').disabled=false;e('stop').hidden=true;status('Ready to record.');}
+e('start').onclick=async()=>{
+ e('start').disabled=true;status('Waiting for microphone permission…');
+ try{
+  if(!navigator.mediaDevices||!window.MediaRecorder)throw new Error('This browser does not support recording.');
+  stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  const mime=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
+  try{recorder=new MediaRecorder(stream,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:64000});}catch{recorder=new MediaRecorder(stream);}
+  chunks=[];bytes=0;
+  recorder.ondataavailable=ev=>{if(ev.data.size){chunks.push(ev.data);bytes+=ev.data.size;if(bytes>=limit)stop();}};
+  recorder.onerror=()=>{clearInterval(tick);closeMic();reset();status('Recording failed. Try again or use the phone’s recording app.');};
+  recorder.onstop=()=>{
+   clearInterval(tick);closeMic();e('stop').hidden=true;blob=new Blob(chunks,{type:recorder.mimeType||chunks[0]?.type||'audio/webm'});
+   if(!blob.size||blob.size>limit){reset();status('Recording was empty or too large. Please try a shorter recording.');return;}
+   url=URL.createObjectURL(blob);e('preview').src=url;e('preview').hidden=false;e('again').hidden=false;e('download').hidden=false;e('download').href=url;e('download').download='dad-story.'+ext();e('use').hidden=!(window.opener&&target&&nonce);e('use').disabled=false;
+   status('Listen back, then use your recording. You can also download a copy.');
+  };
+  recorder.start(1000);started=Date.now();tick=setInterval(timer,250);e('start').hidden=true;e('stop').hidden=false;e('stop').disabled=false;status('Recording…');
+ }catch(err){closeMic();e('start').disabled=false;status('Microphone unavailable. Allow microphone access or use your phone’s recording app.');}
+};
+e('stop').onclick=stop;e('again').onclick=()=>{reset();};
+e('use').onclick=()=>{
+ if(!blob||!window.opener||!target||!nonce)return;
+ waiting=true;e('use').disabled=true;status('Returning your recording to the story page…');
+ try{window.opener.postMessage({kind:'DAD_STORY_AUDIO',nonce,blob,name:'Voice recording.'+ext()},target);}
+ catch(err){waiting=false;e('use').disabled=false;status('Unable to return recording. Download it and upload on the story page.');return;}
+ setTimeout(()=>{if(waiting){waiting=false;e('use').disabled=false;status('No confirmation received. Download your recording and upload it on the story page.');}},3500);
+};
+window.addEventListener('message',ev=>{if(ev.source===window.opener&&ev.origin===target&&ev.data?.kind==='DAD_STORY_ACK'&&ev.data.nonce===nonce){waiting=false;status('Recording copied. Return to the story page to submit.');window.close();}});
+window.addEventListener('pagehide',()=>{closeMic();clearInterval(tick);});
+})();
+</script></body></html>
